@@ -1,5 +1,5 @@
-const GEMINI_API_KEY = import.meta.env.VITE_GEMINI_API_KEY;
-const GEMINI_URL = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${GEMINI_API_KEY}`;
+const OPENROUTER_API_KEY = import.meta.env.VITE_OPENROUTER_API_KEY;
+const OPENROUTER_URL = 'https://openrouter.ai/api/v1/chat/completions';
 
 export async function generateRecipes(ingredients) {
   const ingredientList = ingredients.join(', ');
@@ -41,41 +41,39 @@ Responde ÚNICAMENTE con un JSON válido con la siguiente estructura (sin markdo
 Tengo estos ingredientes en mi nevera: ${ingredientList}. 
 Genera 2 recetas variadas que pueda preparar con estos ingredientes.`;
 
-  const response = await fetch(GEMINI_URL, {
+  const response = await fetch(OPENROUTER_URL, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: {
+      'Content-Type': 'application/json',
+      'Authorization': `Bearer ${OPENROUTER_API_KEY}`,
+    },
     body: JSON.stringify({
-      contents: [{ parts: [{ text: prompt }] }],
-      generationConfig: {
-        temperature: 0.8,
-        maxOutputTokens: 3000,
-        responseMimeType: 'application/json',
-      },
+      model: 'openrouter/free',
+      messages: [{ role: 'user', content: prompt }],
+      temperature: 0.8,
+      max_tokens: 3000,
+      response_format: { type: 'json_object' },
     }),
   });
 
   if (!response.ok) {
     const err = await response.json().catch(() => ({}));
     if (response.status === 400 || response.status === 401)
-      throw new Error('API key de Gemini inválida. Revisa tu archivo .env');
+      throw new Error('API key de OpenRouter inválida. Revisa tu archivo .env');
+    if (response.status === 402)
+      throw new Error('No hay crédito disponible. Verifica tu balance en OpenRouter.');
     if (response.status === 429)
       throw new Error('Se ha excedido el límite de la API. Intenta más tarde.');
-    throw new Error(err?.error?.message || 'Error al contactar la API de Gemini.');
+    throw new Error(err?.error?.message || 'Error al contactar la API de OpenRouter.');
   }
 
   const data = await response.json();
 
-  // Gemini 2.5 puede devolver múltiples partes; buscar la que tenga el JSON
-  const parts = data.candidates?.[0]?.content?.parts || [];
-  const text = parts
-    .map(p => p.text || '')
-    .join('')
-    .trim();
+  const text = data.choices?.[0]?.message?.content?.trim() || '';
 
   try {
     return JSON.parse(text);
   } catch {
-    // Si viene envuelto en ```json ... ``` o tiene texto extra, extraer el objeto
     const match = text.match(/\{[\s\S]*\}/);
     if (match) return JSON.parse(match[0]);
     throw new Error('La respuesta de la IA no fue válida. Intenta de nuevo.');
